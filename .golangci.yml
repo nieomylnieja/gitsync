@@ -70,7 +70,7 @@ formatters:
   settings:
     goimports:
       local-prefixes:
-        - github.com/x-github-account-name/x-repo-name
+        - github.com/nieomylnieja/gitsync
     gofumpt:
       extra-rules: true
     golines:

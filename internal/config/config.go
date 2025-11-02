@@ -8,9 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/nieomylnieja/gitsync/internal/diff"
 	"github.com/nobl9/govy/pkg/govy"
 	"github.com/nobl9/govy/pkg/rules"
+
+	"github.com/nieomylnieja/gitsync/internal/diff"
 )
 
 const defaultRef = "origin/main"
