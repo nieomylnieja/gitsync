@@ -1,3 +1,4 @@
+// Command gitsync compares and synchronizes files across Git repositories.
 package main
 
 import (
@@ -60,10 +61,7 @@ func run() error {
 	if err = gitsync.Run(conf, command); err != nil {
 		return err
 	}
-	if err = conf.Save(); err != nil {
-		return err
-	}
-	return nil
+	return conf.Save()
 }
 
 func getDefaultConfigPath() string {

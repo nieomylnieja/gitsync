@@ -6,5 +6,7 @@ MD013:
   heading_line_length: 80
   code_block_line_length: 120
   code_blocks: true
+  tables: false
 MD024:
   siblings_only: true
+MD059: false

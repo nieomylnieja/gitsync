@@ -44,8 +44,8 @@ It can also be built directly from this repository:
 ```shell
 git clone https://github.com/nieomylnieja/gitsync.git
 cd gitsync
-make build
-./bin/gitsync ./go.mod
+just build
+./bin/gitsync -h
 ```
 
 ### Requirements
@@ -55,6 +55,46 @@ The following programs must be installed and available in the `$PATH`:
 - `git`
 - `diff` (GNU version)
 - `gh` (GitHub CLI)
+
+## Development
+
+[Devbox](https://www.jetify.com/devbox) provides the tools in
+[devbox.json](./devbox.json). Run these commands in `devbox shell`, or install
+the tools separately. Go must satisfy the version in [go.mod](./go.mod).
+
+```shell
+just             # List available recipes.
+just build       # Build bin/gitsync.
+just test        # Run tests with the race detector and coverage.
+just check       # Run the same checks as CI.
+just format      # Format Go files and the justfile.
+```
+
+### Repository automation
+
+Pull request titles use `feat:`, `fix:`, `sec:`, `infra:`, `test:`, `chore:`, or
+`doc:`. Feature and fix PRs require a `## Release Notes` section.
+Release Drafter labels PRs and prepares release drafts. GoReleaser publishes
+binaries when a version tag is pushed.
+
+Configure these repository secrets with dedicated tokens:
+
+- `GORELEASER_TOKEN`: repository contents read and write.
+- `RELEASE_DRAFTER_TOKEN`: repository contents read and write, and pull
+  requests read.
+
+The PR labeler needs an active event policy under **Settings > Actions >
+Policies** that allows `pull_request_target` for
+`.github/workflows/pr-autolabeler.yml`. Keep this workflow limited to PR
+metadata. See the [template setup instructions][template-settings] for labels
+and repository settings.
+
+[Renovate](https://github.com/apps/renovate) manages dependency updates through
+[.github/renovate.json5](./.github/renovate.json5). The GitHub App needs access
+to this repository. Minor and patch updates can merge after required checks
+and approvals pass.
+
+[template-settings]: https://github.com/nieomylnieja/go-repo-template#github-repository-settings
 
 ## Usage
 

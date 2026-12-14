@@ -39,6 +39,7 @@ func (c *command) WithEnv(key, value string) *command {
 }
 
 func (c *command) Exec(name string, arg ...string) (*bytes.Buffer, error) {
+	//nolint:gosec,noctx // Internal callers select fixed programs that run for the CLI lifetime, without a shell.
 	cmd := exec.Command(name, arg...)
 	if cmd.Stdout != nil {
 		return nil, errors.New("exec: Stdout already set")
