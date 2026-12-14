@@ -1,20 +1,28 @@
 #!/usr/bin/env bash
 
-found=0
-for file in $(git ls-tree -r HEAD --name-only); do
-	if [ ! -f "$file" ]; then
-		continue
-	fi
-  if grep -qE ' +$' "$file"; then
-  	if ((found != 1)); then
-    	echo "Trailing whitespaces found!" >&2
-  	fi
-  	grep -nE ' +$' "$file" | awk -F: '{print $1}' | while IFS= read -r line; do
-  		echo "$file:$line" >&2
-  	done
-    found=1
-  fi
-done
-if ((found == 1)); then
-	exit 1
-fi
+set -euo pipefail
+
+git ls-files --cached --others --exclude-standard -z | (
+  found=0
+  while IFS= read -r -d '' file; do
+    case "$file" in
+    *.ico | *.png | *.desc | *.gif) continue ;;
+    esac
+    if [[ ! -f "$file" ]]; then
+      continue
+    fi
+
+    line_number=0
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      line_number=$((line_number + 1))
+      if [[ "$line" == *' ' ]]; then
+        if ((found == 0)); then
+          echo "Trailing whitespaces found!" >&2
+        fi
+        printf '%s:%s\n' "$file" "$line_number" >&2
+        found=1
+      fi
+    done <"$file"
+  done
+  exit "$found"
+)

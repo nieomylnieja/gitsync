@@ -5,9 +5,16 @@
     ":enableVulnerabilityAlertsWithLabel(security)", // https://docs.renovatebot.com/presets-default/#enablevulnerabilityalertswithlabelarg0
     "group:recommended", // https://docs.renovatebot.com/presets-group/#grouprecommended
     "workarounds:all", // https://docs.renovatebot.com/presets-workarounds/#workaroundsall
+    ":preserveSemverRanges", // https://docs.renovatebot.com/presets-default/#preservesemverranges
+    // Automerge configuration.
+    ":automergeMinor",
+    ":automergePr",
+    ":automergeRequireAllStatusChecks",
   ],
   "reviewersFromCodeOwners": true,
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true,
+  },
   "semanticCommits": "disabled",
   "labels": ["dependencies", "renovate"],
   "prHourlyLimit": 1,
@@ -16,7 +23,39 @@
   "rangeStrategy": "pin",
   "branchPrefix": "renovate_",
   "commitMessagePrefix": "chore:",
-  // Manager-specific configs:
   // This will run go mod tidy after each go.mod update.
   "postUpdateOptions": ["gomodTidy"],
+  // Groups:
+  "packageRules": [
+    {
+      "matchManagers": ["gomod"],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+      ],
+      "groupName": "minor and patch Golang dependencies",
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "addLabels": ["github-actions"],
+    },
+    {
+      "matchManagers": ["gomod"],
+      "addLabels": ["golang"],
+    },
+    {
+      "matchManagers": ["npm"],
+      "addLabels": ["javascript"],
+    },
+    {
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["go"],
+      "matchDepTypes": ["golang"],
+      "rangeStrategy": "bump",
+    },
+  ],
+  "ignorePaths": [
+    "**/vendor/**",
+    "**/node_modules/**"
+  ]
 }

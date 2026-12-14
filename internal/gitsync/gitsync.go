@@ -1,3 +1,4 @@
+// Package gitsync compares repository files and publishes synchronization pull requests.
 package gitsync
 
 import (
@@ -17,8 +18,10 @@ import (
 	"github.com/nieomylnieja/gitsync/internal/diff"
 )
 
+// Command selects interactive synchronization or comparison without applying patches.
 type Command int
 
+// Supported synchronization commands.
 const (
 	CommandSync Command = iota
 	CommandDiff
@@ -31,6 +34,7 @@ const (
 	gitsyncURL          = "https://github.com/nieomylnieja/gitsync"
 )
 
+// Run updates local clones and compares files, then commits and publishes accepted changes for CommandSync.
 func Run(conf *config.Config, command Command) error {
 	if err := checkDependencies(); err != nil {
 		return err
@@ -103,13 +107,14 @@ func syncRepoFile(
 	}) {
 		regexes = append(regexes, ignore.Regex...)
 	}
-	args := []string{
+	args := make([]string, 0, 10+2*len(regexes))
+	args = append(args,
 		"-U", "0",
 		"--ignore-all-space",
 		"--color=always",
 		"--label", fmt.Sprintf("%s (synced): %s (%s)", syncedRepo.Name, file.Path, file.Name),
 		"--label", fmt.Sprintf("%s (root): %s (%s)", conf.Root.Name, file.Path, file.Name),
-	}
+	)
 	for _, regex := range regexes {
 		args = append(args, "-I")
 		args = append(args, regex)
@@ -132,18 +137,14 @@ func syncRepoFile(
 	}
 	resultHunks := make([]diff.Hunk, 0, len(unifiedFmt.Hunks))
 	prompt := command == CommandSync
-hunkLoop:
 	for _, hunk := range unifiedFmt.Hunks {
-		for _, ignore := range getIgnoreRules(conf, ignoreRulesQuery{
+		ignored := getIgnoreRules(conf, ignoreRulesQuery{
 			RepoName: syncedRepo.Name,
 			FileName: file.Name,
 			Hunk:     true,
-		}) {
-			for _, ignoreHunk := range ignore.Hunks {
-				if ignoreHunk.Equal(hunk) {
-					continue hunkLoop
-				}
-			}
+		})
+		if isIgnoredHunk(hunk, ignored) {
+			continue
 		}
 		if !prompt {
 			resultHunks = append(resultHunks, hunk)
@@ -163,24 +164,7 @@ hunkLoop:
 				resultHunks = append(resultHunks, hunk)
 			case "n", "no":
 			case "i":
-				// Copy loop variable.
-				hunk := hunk
-				found := false
-				for _, ignore := range conf.Ignore {
-					if ignore.RepositoryName != nil && *ignore.RepositoryName == syncedRepo.Name &&
-						ignore.FileName != nil && *ignore.FileName == file.Name {
-						ignore.Hunks = append(ignore.Hunks, hunk)
-						found = true
-						break
-					}
-				}
-				if !found {
-					conf.Ignore = append(conf.Ignore, &config.IgnoreRule{
-						RepositoryName: &syncedRepo.Name,
-						FileName:       &file.Name,
-						Hunks:          []diff.Hunk{hunk},
-					})
-				}
+				ignoreHunk(conf, syncedRepo, file, hunk)
 			case "h":
 				fmt.Printf(`Enter one of the following characters:
   - Y (accept all hunks for %s - applies only to %s repository)
@@ -220,7 +204,7 @@ hunkLoop:
 
 func applyPatch(path, patch string) error {
 	fmt.Printf("Applying patch to %s\n", path)
-	if _, err := newCmd().
+	_, err := newCmd().
 		SetStdin(bytes.NewBufferString(patch)).
 		Exec(
 			"patch",
@@ -230,7 +214,8 @@ func applyPatch(path, patch string) error {
 			"--silent",
 			"--unified",
 			"--force",
-		); err != nil {
+		)
+	if err != nil {
 		fmt.Printf("Patch:\n%s\n", patch)
 		return fmt.Errorf("failed to apply patch: %w", err)
 	}
@@ -245,12 +230,13 @@ type commitDetails struct {
 func commitChanges(root, repo *config.Repository, changedFiles []string) (*commitDetails, error) {
 	path := repo.GetPath()
 	fmt.Printf("%s: adding changes to the index\n", repo.Name)
-	if _, err := execCmd(
+	_, err := execCmd(
 		"git",
 		"-C", path,
 		"add",
 		"--all",
-	); err != nil {
+	)
+	if err != nil {
 		return nil, fmt.Errorf("failed to add changes to the index: %w", err)
 	}
 	fmt.Printf("%s: committing changes\n", repo.Name)
@@ -258,17 +244,18 @@ func commitChanges(root, repo *config.Repository, changedFiles []string) (*commi
 	var body strings.Builder
 	body.WriteString("Synced the following files:\n\n")
 	for _, file := range changedFiles {
-		body.WriteString(fmt.Sprintf("- %s\n", file))
+		fmt.Fprintf(&body, "- %s\n", file)
 	}
-	body.WriteString(fmt.Sprintf("\nRoot repository ref: %s\n", strings.TrimSuffix(root.URL, ".git")))
+	fmt.Fprintf(&body, "\nRoot repository ref: %s\n", strings.TrimSuffix(root.URL, ".git"))
 	bodyStr := body.String()
-	if _, err := execCmd(
+	_, err = execCmd(
 		"git",
 		"-C", path,
 		"commit",
 		"-m", message,
 		"-m", bodyStr,
-	); err != nil {
+	)
+	if err != nil {
 		return nil, fmt.Errorf("failed to commit changes: %w", err)
 	}
 	return &commitDetails{
@@ -280,7 +267,7 @@ func commitChanges(root, repo *config.Repository, changedFiles []string) (*commi
 func pushChanges(repo *config.Repository) error {
 	path := repo.GetPath()
 	fmt.Printf("%s: pushing changes to remote\n", repo.Name)
-	if _, err := execCmd(
+	_, err := execCmd(
 		"git",
 		"-C", path,
 		"push",
@@ -288,7 +275,8 @@ func pushChanges(repo *config.Repository) error {
 		"-u",
 		"origin",
 		gitsyncUpdateBranch,
-	); err != nil {
+	)
+	if err != nil {
 		return fmt.Errorf("failed to push changes to remote: %w", err)
 	}
 	return nil
@@ -369,13 +357,14 @@ func cloneRepo(repo *config.Repository) error {
 		return nil
 	}
 	fmt.Printf("%s: cloning %s into %s\n", repo.Name, repo.URL, path)
-	if _, err := execCmd(
+	_, err := execCmd(
 		"git",
 		"clone",
 		"--",
 		repo.URL,
 		path,
-	); err != nil {
+	)
+	if err != nil {
 		return fmt.Errorf("failed to clone repository: %w", err)
 	}
 	return nil
@@ -385,31 +374,34 @@ func updateTrackedRef(repo *config.Repository) error {
 	path := repo.GetPath()
 	ref := repo.GetRef()
 	fmt.Printf("%s: updating repository ref (%s)\n", repo.Name, ref)
-	if _, err := execCmd(
+	_, err := execCmd(
 		"git",
 		"-C", path,
 		"fetch",
 		"--force",
 		"--all",
-	); err != nil {
+	)
+	if err != nil {
 		return fmt.Errorf("failed to fetch repository objects and refs: %w", err)
 	}
-	if _, err := execCmd(
+	_, err = execCmd(
 		"git",
 		"-C", path,
 		"checkout",
 		"--force",
 		ref,
-	); err != nil {
+	)
+	if err != nil {
 		return fmt.Errorf("failed to force checkout %s ref: %w", ref, err)
 	}
-	if _, err := execCmd(
+	_, err = execCmd(
 		"git",
 		"-C", path,
 		"reset",
 		"--hard",
 		ref,
-	); err != nil {
+	)
+	if err != nil {
 		return fmt.Errorf("failed to hard reset repository to %s ref: %w", ref, err)
 	}
 	return nil
@@ -419,7 +411,7 @@ func checkoutSyncBranch(repo *config.Repository) error {
 	path := repo.GetPath()
 	ref := repo.GetRef()
 	fmt.Printf("%s: checking out %s branch\n", repo.Name, gitsyncUpdateBranch)
-	if _, err := execCmd(
+	_, err := execCmd(
 		"git",
 		"-C", path,
 		"checkout",
@@ -427,7 +419,8 @@ func checkoutSyncBranch(repo *config.Repository) error {
 		"-B",
 		gitsyncUpdateBranch,
 		ref,
-	); err != nil {
+	)
+	if err != nil {
 		return fmt.Errorf("failed to create/reset gitsync branch: %w", err)
 	}
 	return nil
@@ -459,6 +452,32 @@ type ignoreRulesQuery struct {
 	FileName string
 	Hunk     bool
 	Regex    bool
+}
+
+func isIgnoredHunk(hunk diff.Hunk, rules []*config.IgnoreRule) bool {
+	for _, rule := range rules {
+		for _, ignored := range rule.Hunks {
+			if ignored.Equal(hunk) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func ignoreHunk(conf *config.Config, repo *config.Repository, file *config.File, hunk diff.Hunk) {
+	for _, rule := range conf.Ignore {
+		if rule.RepositoryName != nil && *rule.RepositoryName == repo.Name &&
+			rule.FileName != nil && *rule.FileName == file.Name {
+			rule.Hunks = append(rule.Hunks, hunk)
+			return
+		}
+	}
+	conf.Ignore = append(conf.Ignore, &config.IgnoreRule{
+		RepositoryName: &repo.Name,
+		FileName:       &file.Name,
+		Hunks:          []diff.Hunk{hunk},
+	})
 }
 
 func getIgnoreRules(conf *config.Config, query ignoreRulesQuery) []*config.IgnoreRule {

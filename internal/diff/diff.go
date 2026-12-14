@@ -1,3 +1,4 @@
+// Package diff parses and filters hunks in unified GNU diff output.
 package diff
 
 import (
@@ -71,6 +72,7 @@ func (h Hunk) Equal(other Hunk) bool {
 
 var colorCodeRegex = regexp.MustCompile(`\x1b\[\d+m(?P<content>.*)\x1b\[\d+m`)
 
+// ParseDiffOutput reads unified diff output and preserves the original colored hunks.
 func ParseDiffOutput(output io.Reader) (*UnifiedFormat, error) {
 	uf := &UnifiedFormat{}
 	scan := bufio.NewScanner(output)

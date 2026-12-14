@@ -26,3 +26,10 @@ go.work
 node_modules/
 yarn.lock
 yarn-error.log
+
+# Developer environments and linked worktrees
+.devbox/
+devbox
+.worktrees/
+.idea/
+.vscode/

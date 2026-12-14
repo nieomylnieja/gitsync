@@ -1,3 +1,4 @@
+// Package config reads synchronization settings and resolves local repository paths.
 package config
 
 import (
@@ -13,6 +14,7 @@ import (
 
 const defaultRef = "origin/main"
 
+// Config defines the root repository, target repositories, files, and ignored changes.
 type Config struct {
 	StorePath    string        `json:"storePath,omitempty"`
 	Root         *Repository   `json:"root"`
@@ -24,14 +26,17 @@ type Config struct {
 	resolvedStorePath string
 }
 
+// GetPath returns the file from which the configuration was read.
 func (c *Config) GetPath() string {
 	return c.path
 }
 
+// GetStorePath returns the resolved directory used to store repository clones.
 func (c *Config) GetStorePath() string {
 	return c.resolvedStorePath
 }
 
+// Repository identifies a Git repository and an optional ref to synchronize.
 type Repository struct {
 	Name string `json:"name"`
 	URL  string `json:"url"`
@@ -41,10 +46,12 @@ type Repository struct {
 	defaultRef string
 }
 
+// GetPath returns the local clone path resolved when the configuration was read.
 func (r *Repository) GetPath() string {
 	return r.path
 }
 
+// GetRef returns the configured ref or the default resolved when the configuration was read.
 func (r *Repository) GetRef() string {
 	if r.Ref != "" {
 		return r.Ref
@@ -52,11 +59,13 @@ func (r *Repository) GetRef() string {
 	return r.defaultRef
 }
 
+// File names a file to synchronize at the same relative path in each repository.
 type File struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
 }
 
+// IgnoreRule excludes changes by regular expression or hunk, optionally scoped to a repository and file.
 type IgnoreRule struct {
 	RepositoryName *string     `json:"repositoryName,omitempty"`
 	FileName       *string     `json:"fileName,omitempty"`
@@ -64,6 +73,7 @@ type IgnoreRule struct {
 	Hunks          []diff.Hunk `json:"hunks,omitempty"`
 }
 
+// ReadConfig reads JSON, rejects unknown fields, validates settings, and resolves paths and default refs.
 func ReadConfig(configPath string) (*Config, error) {
 	// #nosec G304
 	f, err := os.Open(configPath)
@@ -87,6 +97,7 @@ func ReadConfig(configPath string) (*Config, error) {
 	return &config, nil
 }
 
+// Save overwrites the original configuration file, including newly ignored hunks.
 func (c *Config) Save() error {
 	f, err := os.Create(c.path)
 	if err != nil {
@@ -142,9 +153,8 @@ func (c *Config) validate() error {
 	for _, repo := range append(c.Repositories, c.Root) {
 		if _, ok := unique[repo.Name]; ok {
 			return fmt.Errorf("repository name '%s' is not unique", repo.Name)
-		} else {
-			unique[repo.Name] = struct{}{}
 		}
+		unique[repo.Name] = struct{}{}
 		if repo.Name == "" {
 			return errors.New("repository name is required")
 		}
@@ -156,9 +166,8 @@ func (c *Config) validate() error {
 	for _, file := range c.SyncFiles {
 		if _, ok := unique[file.Name]; ok {
 			return fmt.Errorf("file name '%s' is not unique", file.Name)
-		} else {
-			unique[file.Name] = struct{}{}
 		}
+		unique[file.Name] = struct{}{}
 		if err := file.validate(); err != nil {
 			return fmt.Errorf("file %s validation failed: %w", file.Name, err)
 		}
