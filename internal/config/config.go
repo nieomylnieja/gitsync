@@ -134,20 +134,11 @@ func (c *Config) setDefaults() error {
 	return nil
 }
 
-var configValidation = govy.New(
-	govy.For(func(c Config) string { return c.StorePath }).
-		OmitEmpty().
-		Rules(rules.StringFilePath()),
-	govy.ForPointer(func(c Config) *Repository { return c.Root }).
-		Required().
-		Include(repositoryValidation),
-	govy.ForSlice(func(c Config) []*IgnoreRule { return c.Ignore }).
-		IncludeForEach(ignoreRuleValidation),
-)
-
-var ignoreRuleValidation = govy.New(
-	govy.ForSlice(func(i *IgnoreRule) []string { return i.Regex }).
-		RulesForEach(rules.StringRegexp()),
+var syncedPathValidation = govy.New(
+	govy.For(func(s SyncedPath) string { return s.Name }).
+		Required(),
+	govy.For(func(s SyncedPath) string { return s.Path }).
+		Required(),
 )
 
 var repositoryValidation = govy.New(
@@ -161,59 +152,54 @@ var repositoryValidation = govy.New(
 		Rules(rules.StringGitRef()),
 )
 
+var ignoreRuleValidation = govy.New(
+	govy.ForSlice(func(i *IgnoreRule) []string { return i.Regex }).
+		RulesForEach(rules.StringRegexp()),
+	govy.For(govy.GetSelf[*IgnoreRule]()).
+		Rules(rules.OneOfProperties(map[string]func(parent *IgnoreRule) any{
+			"regex": func(i *IgnoreRule) any { return i.Regex },
+			"hunks": func(i *IgnoreRule) any { return i.Hunks },
+		})),
+)
+
+var configValidation = govy.New(
+	govy.For(func(c Config) string { return c.StorePath }).
+		OmitEmpty().
+		Rules(rules.StringFilePath()),
+	govy.ForPointer(func(c Config) *Repository { return c.Root }).
+		Required().
+		Include(repositoryValidation),
+	govy.ForSlice(func(c Config) []*Repository { return c.Repositories }).
+		Rules(
+			rules.SliceMinLength[[]*Repository](1),
+			rules.SliceUnique(func(r *Repository) string { return r.Name }),
+		).
+		IncludeForEach(repositoryValidation),
+	govy.ForSlice(func(c Config) []*SyncedPath { return c.SyncPaths }).
+		Rules(
+			rules.SliceMinLength[[]*SyncedPath](1),
+			rules.SliceUnique(func(s *SyncedPath) string { return s.Path }),
+		).
+		IncludeForEach(syncedPathValidation),
+	govy.ForSlice(func(c Config) []*IgnoreRule { return c.Ignore }).
+		IncludeForEach(ignoreRuleValidation),
+	govy.For(govy.GetSelf[Config]()).
+		Rules(govy.NewRule(func(c Config) error {
+			// Validate unique repository names across Root and Repositories
+			seen := make(map[string]struct{})
+			if c.Root != nil {
+				seen[c.Root.Name] = struct{}{}
+			}
+			for _, repo := range c.Repositories {
+				if _, exists := seen[repo.Name]; exists {
+					return fmt.Errorf("repository name '%s' is not unique", repo.Name)
+				}
+				seen[repo.Name] = struct{}{}
+			}
+			return nil
+		})),
+)
+
 func (c *Config) validate() error {
-	if len(c.Repositories) == 0 {
-		return errors.New("at least one repository is required")
-	}
-	if len(c.SyncPaths) == 0 {
-		return errors.New("at least one path to keep in sync is required")
-	}
-	unique := make(map[string]struct{})
-	for _, repo := range append(c.Repositories, c.Root) {
-		if _, ok := unique[repo.Name]; ok {
-			return fmt.Errorf("repository name '%s' is not unique", repo.Name)
-		} else {
-			unique[repo.Name] = struct{}{}
-		}
-		if repo.Name == "" {
-			return errors.New("repository name is required")
-		}
-		if repo.URL == "" {
-			return errors.New("repository URL is required")
-		}
-	}
-	unique = make(map[string]struct{})
-	for _, path := range c.SyncPaths {
-		if _, ok := unique[path.Path]; ok {
-			return fmt.Errorf("path '%s' is not unique", path.Path)
-		} else {
-			unique[path.Path] = struct{}{}
-		}
-		if err := path.validate(); err != nil {
-			return fmt.Errorf("synced path %s validation failed: %w", path.Name, err)
-		}
-	}
-	for _, ignore := range c.Ignore {
-		if err := ignore.validate(); err != nil {
-			return fmt.Errorf("ignore rule validation failed: %w", err)
-		}
-	}
-	return nil
-}
-
-func (s *SyncedPath) validate() error {
-	if s.Name == "" {
-		return errors.New("descriptive path name is required")
-	}
-	if s.Path == "" {
-		return errors.New("path is required")
-	}
-	return nil
-}
-
-func (i *IgnoreRule) validate() error {
-	if i.Regex == nil && i.Hunks == nil {
-		return errors.New("either 'regex' or 'hunk' needs to be defined")
-	}
-	return nil
+	return configValidation.Validate(*c)
 }
